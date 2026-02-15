@@ -36,6 +36,7 @@ let feedback = [];  // 7 rows, each row is array of 'correct'|'present'|'absent'
 let row = 0, col = 0;
 let gameOver = false;
 let cellEls = [];
+let keyButtonsByLetter = new Map();
 const KEY_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 
 // Game stats (persisted to localStorage)
@@ -78,20 +79,7 @@ function buildBoard() {
 
 function buildKeyboard() {
   els.keyboard.innerHTML = '';
-  const keyState = {}; // letter -> 'correct'|'present'|'absent'
-
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const fb = feedback[r] && feedback[r][c];
-      if (!fb) continue;
-      const letter = (grid[r] && grid[r][c] || '').toUpperCase();
-      if (!letter) continue;
-      if (fb === 'correct' || (fb === 'present' && keyState[letter] !== 'correct'))
-        keyState[letter] = fb;
-      else if (fb === 'absent' && !keyState[letter])
-        keyState[letter] = 'absent';
-    }
-  }
+  keyButtonsByLetter = new Map();
 
   KEY_ROWS.forEach((rowLetters, i) => {
     const keyRow = document.createElement('div');
@@ -107,9 +95,10 @@ function buildKeyboard() {
     for (const letter of rowLetters) {
       const key = document.createElement('button');
       key.type = 'button';
-      key.className = 'key' + (keyState[letter] ? ' ' + keyState[letter] : '');
+      key.className = 'key';
       key.textContent = letter;
       key.dataset.key = letter;
+      keyButtonsByLetter.set(letter, key);
       keyRow.appendChild(key);
     }
     if (i === 2) {
@@ -121,6 +110,32 @@ function buildKeyboard() {
       keyRow.appendChild(back);
     }
     els.keyboard.appendChild(keyRow);
+  });
+}
+
+function computeKeyState() {
+  const keyState = {}; // letter -> 'correct'|'present'|'absent'
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const fb = feedback[r] && feedback[r][c];
+      if (!fb) continue;
+      const letter = (grid[r] && grid[r][c] || '').toUpperCase();
+      if (!letter) continue;
+      if (fb === 'correct' || (fb === 'present' && keyState[letter] !== 'correct'))
+        keyState[letter] = fb;
+      else if (fb === 'absent' && !keyState[letter])
+        keyState[letter] = 'absent';
+    }
+  }
+
+  return keyState;
+}
+
+function updateKeyboardState() {
+  const keyState = computeKeyState();
+  keyButtonsByLetter.forEach((key, letter) => {
+    key.className = 'key' + (keyState[letter] ? ' ' + keyState[letter] : '');
   });
 }
 
@@ -159,17 +174,17 @@ function render() {
       if (fb) el.classList.add(fb);
     }
   }
-  buildKeyboard();
+  updateKeyboardState();
 }
 
 function commitGuess() {
   const word = grid[row].join('').toLowerCase();
-  if (word.length !== 5) {
+  if (word.length !== COLS) {
     setStatus('Enter 5 letters');
     const start = row * COLS;
-    for (let c = 0; c < 5; c++) cellEls[start + c].classList.add('shake');
+    for (let c = 0; c < COLS; c++) cellEls[start + c].classList.add('shake');
     setTimeout(() => {
-      for (let c = 0; c < 5; c++) cellEls[start + c].classList.remove('shake');
+      for (let c = 0; c < COLS; c++) cellEls[start + c].classList.remove('shake');
     }, 400);
     return;
   }
@@ -177,9 +192,9 @@ function commitGuess() {
   if (!VALID_WORDS.has(word.toUpperCase())) {
     setStatus('Not a valid word');
     const start = row * COLS;
-    for (let c = 0; c < 5; c++) cellEls[start + c].classList.add('shake');
+    for (let c = 0; c < COLS; c++) cellEls[start + c].classList.add('shake');
     setTimeout(() => {
-      for (let c = 0; c < 5; c++) cellEls[start + c].classList.remove('shake');
+      for (let c = 0; c < COLS; c++) cellEls[start + c].classList.remove('shake');
     }, 400);
     return;
   }
@@ -188,7 +203,7 @@ function commitGuess() {
   feedback[row] = result;
 
   const start = row * COLS;
-  for (let c = 0; c < 5; c++) {
+  for (let c = 0; c < COLS; c++) {
     setTimeout(() => cellEls[start + c].classList.add(result[c], 'pop'), c * 80);
   }
 
@@ -240,7 +255,7 @@ function typeLetter(letter) {
 
 function initGame() {
   target = getTodayWord();
-  grid = Array(ROWS).fill(null).map(() => ['', '', '', '', '']);
+  grid = Array(ROWS).fill(null).map(() => Array(COLS).fill(''));
   feedback = [];
   row = 0;
   col = 0;
@@ -270,9 +285,12 @@ function onKey(e) {
 function wireKeyboard() {
   els.keyboard.addEventListener('click', (e) => {
     const t = e.target;
-    if (t.dataset.key) typeLetter(t.dataset.key);
-    if (t.dataset.action === 'enter') commitGuess();
-    if (t.dataset.action === 'backspace') backspace();
+    if (!(t instanceof Element)) return;
+    const btn = t.closest('button');
+    if (!btn) return;
+    if (btn.dataset.key) typeLetter(btn.dataset.key);
+    if (btn.dataset.action === 'enter') commitGuess();
+    if (btn.dataset.action === 'backspace') backspace();
   });
   document.addEventListener('keydown', onKey);
   els.newGameBtn.addEventListener('click', initGame);
@@ -280,6 +298,7 @@ function wireKeyboard() {
 
 function init() {
   buildBoard();
+  buildKeyboard();
   wireKeyboard();
   loadStats();
   initGame();
